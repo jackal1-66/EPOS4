@@ -417,8 +417,12 @@ if (EPOS_ENABLE_TESTING)
     add_test(NAME proton_proton_scattering_with_hydro_gpu
       COMMAND ${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/epos proton_proton_scattering_with_hydro
       WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/${test_name}/)
+    # The launcher finds Xepos and its data through EPO4 (else EPOS4_ROOT) and
+    # exits 0 even when Xepos does not run: point EPO4 at this installation and
+    # pass only if hydro events ran on the GPU and the program ended normally.
     set_tests_properties(proton_proton_scattering_with_hydro_gpu PROPERTIES ENVIRONMENT
-      "EPO=${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/;OPT=${CMAKE_BINARY_DIR}/${test_name}/examples/;HTO=${CMAKE_BINARY_DIR}/${test_name}/histo/;CHK=${CMAKE_BINARY_DIR}/${test_name}/check/;EPOS4_HYDRO_BACKEND=gpu;EPOS4GPU_HYDRO_PLUGIN=${CMAKE_INSTALL_PREFIX}/lib/libepos4gpu_hydro.so")
+      "EPO4=${CMAKE_INSTALL_PREFIX}/;EPO=${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/;OPT=${CMAKE_BINARY_DIR}/${test_name}/examples/;HTO=${CMAKE_BINARY_DIR}/${test_name}/histo/;CHK=${CMAKE_BINARY_DIR}/${test_name}/check/;EPOS4_HYDRO_BACKEND=gpu;EPOS4GPU_HYDRO_PLUGIN=${CMAKE_INSTALL_PREFIX}/lib/libepos4gpu_hydro.so"
+      PASS_REGULAR_EXPRESSION "gpuhydro: event:.*stop program;")
   endif()
 
 # define tests
