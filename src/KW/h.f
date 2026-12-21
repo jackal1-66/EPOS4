@@ -914,6 +914,7 @@ c      use hocoModule, only: velc, barc, sigc
       real emx
 
       real u(4),tmunu(4,4)
+      double precision trv(22)
       common/citsy/itsy(4,4)
       common/ctemc/temc(netahxx,ntauhxx,nxhxx,nyhxx)
       common/cpssc/pssc(netahxx,ntauhxx,nxhxx,nyhxx)
@@ -934,6 +935,11 @@ c      common/cmm/mmx,mmy,mmz
       d1= (xmaxhy-xminhy) /(nxhy-1)
       d2= (ymaxhy-yminhy) /(nyhy-1)
       d3= (zmaxhy-zminhy) /(nzhy-1)
+      !~~~~ GPU hydro backend: what the loop reads of each cell
+      !     (getvalueshlle, getvisc10hlle, PiEos 4 and 5) gathered on
+      !     the GPU (mode 1); mode 0: as before
+      call transfercellshlle(nxhy,nyhy,nzhy,getHydynMmx(),getHydynMmy()
+     . ,getHydynMmz(),ifathlle,ifazhlle,modetr)
       do nz=1,nzhy
         do nx=1,nxhy
          do ny=1,nyhy
@@ -943,9 +949,26 @@ c      common/cmm/mmx,mmy,mmz
            !-------------------------------------------
            !  get values from hlle :
            !-------------------------------------------
+           if(modetr.eq.1)then
+             call gettransferhlle(nx,ny,nz,trv)
+             e=trv(1)
+             p=trv(2)
+             nb=trv(3)
+             nq=trv(4)
+             ns=trv(5)
+             vx=trv(6)
+             vy=trv(7)
+             vz=trv(8)
+             do ltr=1,10
+               pishear(ltr)=trv(8+ltr)
+             enddo
+             pibulk=trv(19)
+             viscflag=trv(22)
+           else
            call getvalueshlle(nxhlle+2, nyhlle+2, nzhlle+2,
      .      e, p, nb, nq, ns, vx, vy, vz, viscflag)
            call getvisc10hlle(nxhlle+2,nyhlle+2,nzhlle+2,pishear,pibulk)
+           endif
            !-------------------------------------------
            ! pishear is a 10-dim vector, the tensor is :
            !  pishear ( itsy(i,j) ), with i,j=1,4  (4 = tau)
@@ -1005,7 +1028,11 @@ c      common/cmm/mmx,mmy,mmz
            b1=nb
            b2=nq
            b3=ns
-           p=PiEos(4,eps,b1,b2,b3)
+           if(modetr.eq.1)then
+             p=real(trv(21))
+           else
+             p=PiEos(4,eps,b1,b2,b3)
+           endif
            press=p+pibulk
            !~~~ \tilde(u}^i :
            u(1)=gamma*vx
@@ -1028,8 +1055,13 @@ c      common/cmm/mmx,mmy,mmz
                call emucset( itsy(i,j) ,nz,ntau,nx,ny, tmunu(i,j) )
              enddo
            enddo
+           if(modetr.eq.1)then
+             temc(nz,ntau,nx,ny)=real(trv(20))
+             pssc(nz,ntau,nx,ny)=real(trv(21))
+           else
            temc(nz,ntau,nx,ny)=PiEos(5,eps,b1,b2,b3)  !*** needed in gethyval
            pssc(nz,ntau,nx,ny)=PiEos(4,eps,b1,b2,b3)  !*** needed in gethyval
+           endif
            tau=getHydynTauhy(ntau)
            !~~~~~~~~~~~~~~~~~~~~~~
          enddo
@@ -1094,9 +1126,17 @@ c      eeinn=0
       d1= (xmxhy-xmnhy) /(nxihy-1)
       d2= (ymxhy-ymnhy) /(nyihy-1)
       d3= (zmxhy-zmnhy) /(nzihy-1)
+      !~~~~ GPU hydro backend: tmunu(4,3), tmunu(4,4) of every cell
+      !     from the GPU, bit for bit (mode 1); 0: as before
+      call energycheckhlle(modeee)
       do nz=1,nzihy
         do nx=1,nxihy
          do ny=1,nyihy
+          if(modeee.eq.1)then
+           call gettmunu4hlle(nx+2, ny+2, nz+2, t43ee, t44ee)
+           tmunu(4,3)=t43ee
+           tmunu(4,4)=t44ee
+          else
            call getvalueshlle(nx+2, ny+2, nz+2,
      .      e, p, nb, nq, ns, vx, vy, vz, viscflag)
            call getvisc10hlle(nx+2, ny+2, nz+2, pishear, pibulk)
@@ -1123,6 +1163,7 @@ c      eeinn=0
            do i=1,3
              tmunu(i,i) = tmunu(i,i) + press
            enddo
+          endif
            !~~~~ test ~~~~~
            z=zminhy  +(nz-1)  *d3
            eta=z
