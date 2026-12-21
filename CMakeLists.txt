@@ -249,6 +249,32 @@ if(WITH_HYDRODYNAMIC)
   add_subdirectory(srcext/YK)
 endif()
 
+## Optional GPU hydro plugin (gpu/): libepos4gpu_hydro.so, installed into lib/.
+## EPOS loads it at run time with EPOS4_HYDRO_BACKEND=gpu (and
+## EPOS4GPU_HYDRO_PLUGIN=<path of the library>, see srcext/YK/gpuhydro.h);
+## Xepos does not link it. Built as a project of its own so that its compiler
+## flags (no FMA contraction, needed for results identical to the CPU) stay its
+## own. Extra arguments for it, e.g.
+## -DEPOS4_GPU_CMAKE_ARGS="-DCMAKE_HIP_ARCHITECTURES=gfx906"
+set(EPOS4_GPU "OFF" CACHE STRING "GPU hydro plugin (gpu/): OFF, HIP or CUDA")
+set(EPOS4_GPU_CMAKE_ARGS "" CACHE STRING "extra CMake arguments for gpu/")
+if(NOT EPOS4_GPU STREQUAL "OFF")
+  if(NOT WITH_HYDRODYNAMIC)
+    message(FATAL_ERROR "EPOS: EPOS4_GPU needs the hydrodynamic part (WITH_HYDRODYNAMIC)")
+  endif()
+  include(ExternalProject)
+  separate_arguments(_epos4gpu_args UNIX_COMMAND "${EPOS4_GPU_CMAKE_ARGS}")
+  ExternalProject_Add(epos4gpu
+    SOURCE_DIR ${PROJECT_SOURCE_DIR}/gpu
+    BINARY_DIR ${CMAKE_BINARY_DIR}/gpu
+    INSTALL_DIR ${CMAKE_BINARY_DIR}/gpu-install
+    CMAKE_ARGS -DEPOS4GPU_GPU=${EPOS4_GPU} -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
+               -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER} ${_epos4gpu_args}
+    BUILD_ALWAYS ON)
+  install(DIRECTORY ${CMAKE_BINARY_DIR}/gpu-install/lib/ DESTINATION lib)
+  message(STATUS "EPOS: GPU hydro plugin ${EPOS4_GPU} (gpu/)")
+endif()
+
 ####################################################################################
 ####################################################################################
 # Xepos target
@@ -333,6 +359,8 @@ list(APPEND LINK_LIBRARY_LIST
     $ENV{CGAL_ROOT}/lib/libCGAL.so
     )    
 
+# dlopen() of the optional GPU hydro plugin (srcext/YK/gpuhydro.cpp)
+list(APPEND LINK_LIBRARY_LIST ${CMAKE_DL_LIBS})
 target_link_libraries(Xepos PUBLIC ${LINK_LIBRARY_LIST})
 
 

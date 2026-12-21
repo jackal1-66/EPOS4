@@ -21,6 +21,7 @@
 #include "eoBEST.h"
 #include "eoPNJL.h"
 #include "trancoeff.h"
+#include "gpuhydro.h"
 #include <unistd.h>
 
 #include <execinfo.h>
@@ -56,6 +57,8 @@ int maxstep, ienvar ;
 
 void actienvar_(int* ienvar_) {ienvar = *ienvar_;}
 
+static void syncHostFluid(int level) ;  // GPU backend, see makestephlle_
+
 void handler(int sig) {
   void *array[10];
   size_t size;
@@ -86,6 +89,7 @@ void initeoshlle_(char *filename, int* ncols)
 void initeoshlle3f_(char *filename, double *B, double *volex0, double *delta0, double *aaa, double *bbb)
 {
  eos = new EoS3f(filename, *B, *volex0, *delta0, *aaa, *bbb) ;
+ gpuHydroSetEoS(filename, *B, *volex0, *delta0, *aaa, *bbb) ;
 // cout << "!!!! EoS substitution: p=e/3\n" ;
 // eos = new EoSs("",3);
 }
@@ -146,6 +150,7 @@ void initfluidhlle_(int* nx, int* ny, int* nz, double* minx, double* maxx, doubl
 
 void reducegridhlle_(double* dtau, int* factor)
 {
+ syncHostFluid(GPU_SYNC_FULL) ;
  Fluid* f = fluidLarge;
  int n = *factor;
  int nxNew = (f->getNX()+1)/n;
@@ -175,6 +180,7 @@ void reducegridhlle_(double* dtau, int* factor)
 		c->setPos(ix, iy, iz) ;
 	}
  h->setFluid(fluidSmall);
+ if(gpuHydroActive()) gpuHydroForget() ;  // the old small fluid is gone; upload the new one
 }
 
 
@@ -223,6 +229,7 @@ if((*vx)*(*vx)+(*vy)*(*vy)+(*vz)*(*vz)>1.){
   c->setPrimVar(eos, *tau0, *e, *nb, *nq, *ns, (*vx), (*vy), (*vz)) ;
   c->saveQprev() ;
   if(*e>0.) c->setAllM(1.) ;
+  if(gpuHydroActive()) gpuHydroHostChanged() ;
 }
 
 
@@ -238,6 +245,7 @@ void inithydrohlle_(double* _tau0, double* _tau_max, double* _dtau)
     time(&start_time);
     h->setNSvalues() ; // initialize viscous terms
     h->setQfull() ; // set Qfull in each cell, in order to output IC correctly
+    if(gpuHydroActive()) gpuHydroHostChanged() ;
 }
 
 
@@ -260,10 +268,9 @@ int getmaxstephlle_(void)
 }
 
 
-void makestephlle_(int *i)
+// copy+interpolate fields from small to large grid (Q, Qprev, pi, Pi)
+static void copySmallToLarge(void)
 {
- h->performStep() ;
- if(fluidSmall){  // copy+interpolate fields from small to large grid
   for(int ix=0; ix<fluidLarge->getNX(); ix++)
   for(int iy=0; iy<fluidLarge->getNY(); iy++)
   for(int iz=0; iz<fluidLarge->getNZ(); iz++){
@@ -299,27 +306,117 @@ void makestephlle_(int *i)
     cl->setpi(i,j,pi_int[i][j]);
    cl->setPi(Pi_int);
   } // end large fluid cell loop
- } // end copy
- if(ienvar==1)fluidLarge->calcEnergies(h->getTau()) ;
+}
+
+
+// GPU backend: the large grid lags behind the small one until it is read
+static bool largeStale = false ;
+
+// Brings the host copy of the fluid up to date before it is read (no-op on
+// the CPU path). The Fortran side reads the large grid only: before a grid
+// reduction that is the evolved fluid, copied from the GPU; after it, the GPU
+// interpolates the large grid from the evolved small one (copySmallToLarge).
+// Grid reduction also needs every field of the evolved fluid.
+static void syncHostFluid(int level)
+{
+ if(!gpuHydroActive()) return ;
+ if(!fluidSmall || level >= GPU_SYNC_FULL) gpuHydroSync(level) ;
+ if(largeStale){
+  gpuHydroInterpolate(fluidLarge) ;
+  largeStale = false ;
+ }
+}
+
+
+void makestephlle_(int *i)
+{
+ const bool gpu = gpuHydroActive() ;
+ if(gpu) gpuHydroStep(h) ;
+ else h->performStep() ;
+ if(fluidSmall){
+  if(gpu) largeStale = true ;  // copied when the large grid is read
+  else copySmallToLarge() ;
+ }
+ if(ienvar==1){
+  // calcEnergies reads Qprev of the large grid, which the lazy copy does not
+  // keep: copy back after every step, as the CPU path does
+  syncHostFluid(GPU_SYNC_FULL) ;
+  fluidLarge->calcEnergies(h->getTau()) ;
+ }
 }
 
 
 void getvalueshlle_(int* ix, int* iy, int* iz, double* e, double *p, double *nb, double *nq, double *ns, double* vx, double* vy, double* vz, double* viscCorrCutFlag)
 {
+ syncHostFluid(GPU_SYNC_READ) ;
     Cell *c = fluidLarge->getCell(*ix-1, *iy-1, *iz-1) ;
-    c->getPrimVar(eos, h->getTau(), *e, *p, *nb, *nq, *ns, *vx, *vy, *vz) ;
+    if(!gpuHydroActive() || !gpuHydroPrimVar(fluidLarge, c, h->getTau(), *e, *p, *nb, *nq, *ns, *vx, *vy, *vz))
+     c->getPrimVar(eos, h->getTau(), *e, *p, *nb, *nq, *ns, *vx, *vy, *vz) ;
     *viscCorrCutFlag = c->getViscCorrCutFlag() ;
+}
+
+
+// eechk (src/KW/h.f) with the GPU backend: *mode = 1 if tmunu(4,3) and
+// tmunu(4,4) of the large grid have been computed on the GPU (gettmunu4hlle_
+// returns them), 0 if eechk computes them as before.
+void energycheckhlle_(int *mode)
+{
+ *mode = (gpuHydroActive() && gpuHydroEnergyCheck(h, fluidLarge)) ? 1 : 0 ;
+}
+
+
+void gettmunu4hlle_(int* ix, int* iy, int* iz, float* t43, float* t44)
+{
+ gpuHydroEnergyTerms(fluidLarge, fluidLarge->getCell(*ix-1, *iy-1, *iz-1), *t43, *t44) ;
+}
+
+
+// TransferHlle (src/KW/h.f) with the GPU backend: the cells it reads are
+// (mx+(nx-1)*fx, my+(ny-1)*fx, mz+(nz-1)*fz) for nx=1..nxhy, ny=1..nyhy,
+// nz=1..nzhy (+2 ghost cells, as passed to getvalueshlle_). *mode = 1 if what
+// it reads of them has been gathered on the GPU (gettransferhlle_ returns it),
+// 0 if it reads as before.
+static int transferDim[3] = {0, 0, 0} ;
+
+void transfercellshlle_(int* nxhy, int* nyhy, int* nzhy, int* mx, int* my, int* mz, int* fx, int* fz, int* mode)
+{
+ *mode = 0 ;
+ transferDim[0] = transferDim[1] = transferDim[2] = 0 ;
+ if(!gpuHydroActive()) return ;
+ vector<Cell*> cells ;
+ cells.reserve((long)*nxhy * *nyhy * *nzhy) ;
+ for(int nz = 1 ; nz <= *nzhy ; nz++)
+ for(int nx = 1 ; nx <= *nxhy ; nx++)
+ for(int ny = 1 ; ny <= *nyhy ; ny++)
+  cells.push_back(fluidLarge->getCell(*mx+(nx-1)**fx+1, *my+(ny-1)**fx+1, *mz+(nz-1)**fz+1)) ;
+ if(!gpuHydroTransferGather(h, fluidLarge, cells)) return ;
+ transferDim[0] = *nxhy ; transferDim[1] = *nyhy ; transferDim[2] = *nzhy ;
+ *mode = 1 ;
+}
+
+
+// what TransferHlle reads of its cell (nx, ny, nz): e p nb nq ns vx vy vz,
+// pi 10, Pi, T and p of PiEos (unrounded), viscCorrCutFlag
+void gettransferhlle_(int* nx, int* ny, int* nz, double* v)
+{
+ if(*nx < 1 || *nx > transferDim[0] || *ny < 1 || *ny > transferDim[1] || *nz < 1 || *nz > transferDim[2]){
+  cout << "gettransferhlle_: cell outside the gathered set" << endl ;
+  exit(1) ;
+ }
+ gpuHydroTransferValues(((long)(*nz-1) * transferDim[0] + (*nx-1)) * transferDim[1] + (*ny-1), v) ;
 }
 
 
 void getvflaghlle_(int* ix, int* iy, int* iz, double* viscCorrCutFlag)
 {
+ syncHostFluid(GPU_SYNC_READ) ;
   *viscCorrCutFlag = fluidLarge->getCell(*ix-1, *iy-1, *iz-1)->getViscCorrCutFlag() ;
 }
 
 
 void getvischlle_(int* ix, int* iy, int* iz, double *pi, double *Pi)
 {
+ syncHostFluid(GPU_SYNC_READ) ;
  Cell* c=fluidLarge->getCell(*ix-1, *iy-1, *iz-1) ;
  // fortran and C have reverse array alignment, (a,b) --> [b,a]
  // but since pi[mu][nu] is symmetric, this is not important
@@ -334,6 +431,7 @@ void getvischlle_(int* ix, int* iy, int* iz, double *pi, double *Pi)
 
 void getvisc10hlle_(int* ix, int* iy, int* iz, double* pi, double* Pi)
 {
+ syncHostFluid(GPU_SYNC_READ) ;
  Cell* c=fluidLarge->getCell(*ix-1, *iy-1, *iz-1) ;
  const double* pix = c->getpi10() ;
  for(int i=0; i<10; i++) pi[i] = pix[i];
@@ -361,6 +459,11 @@ double getzhlle_(int *iz)
 
 void destroyhlle_(void)
 {
+    if(gpuHydroActive()){
+     gpuHydroForget() ;
+     gpuHydroEventSummary() ;
+    }
+    largeStale = false ;
 //    delete ic ; // do we need IC instance?
     delete fluidLarge ;
     fluidLarge = 0 ;
@@ -389,6 +492,7 @@ double gettimehlle_(void)
 
 double getenergyhlle_(void)
 {
+ syncHostFluid(GPU_SYNC_READ) ;
     double ene = 0., e, p, nb, nq, ns, vx, vy, vz, _vx, _vy, _vz ;
     double tau = h->getTau() ;
     for(int ix=0; ix<fluidLarge->getNX(); ix++)

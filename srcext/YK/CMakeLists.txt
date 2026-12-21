@@ -15,6 +15,7 @@ set(YK_SRC
   dkyc.cpp 
   es.cpp
   fld.cpp 
+  gpuhydro.cpp
   hdo.cpp 
   ickw.cpp
   ihi.cpp 
@@ -32,5 +33,6 @@ target_compile_options(YK PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${CXX_COMPILE_FLAGS}>
 target_include_directories(YK PRIVATE
   .
   ${PROJECT_SOURCE_DIR}/src/MS/
+  ${PROJECT_SOURCE_DIR}/gpu/include
   ${ROOT_INCLUDE_DIRS}
 )

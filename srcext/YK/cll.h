@@ -24,6 +24,7 @@ inline int index44(const int &i, const int &j){
 
 class Cell
 {
+ friend struct GpuHydro ;  // optional GPU backend (gpuhydro.cpp)
 private :
 	double Q[7] ;  // here, Q, Qh, Qprev etc. ~tau*T^{0i}, like Hirano'01
 	double Qh[7] ; // values at (n+1/2) timestep

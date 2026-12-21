@@ -14,6 +14,7 @@ class Cornelius ;
 
 class Fluid
 {
+ friend struct GpuHydro ;  // optional GPU backend (gpuhydro.cpp)
 private:
 	EoS *eos ;
 	TransportCoeff *trcoeff ;

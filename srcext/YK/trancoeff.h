@@ -9,6 +9,7 @@ class EoS ;
 
 class TransportCoeff
 {
+ friend struct GpuHydro ;  // optional GPU backend (gpuhydro.cpp)
  double etaS, zetaS, taupi, tauPi ;
  EoS *eos ;
  public:

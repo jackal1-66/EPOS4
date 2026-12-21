@@ -42,6 +42,10 @@ extern "C" void destroyeoshlle_(void) ;
 extern "C" void getvalueshlle_(int* ix, int* iy, int* iz, double* e, double *p, double *nb, double *nq, double *ns, double* vx, double* vy, double* vz, double* viscCorrCutFlag) ;
            //getvflaghlle: get viscCorrCutFlag only
 extern "C" void getvflaghlle_(int* ix, int* iy, int* iz, double* viscCorrCutFlag) ;
+extern "C" void energycheckhlle_(int* mode) ;
+extern "C" void gettmunu4hlle_(int* ix, int* iy, int* iz, float* t43, float* t44) ;
+extern "C" void transfercellshlle_(int* nxhy, int* nyhy, int* nzhy, int* mx, int* my, int* mz, int* fx, int* fz, int* mode) ;
+extern "C" void gettransferhlle_(int* nx, int* ny, int* nz, double* v) ;
           // getvischlle: ix=1..nx, iy=1..ny, iz=1..nz,
           //              pi is 4*4 array, index order=(tau,x,y,eta)
 extern "C" void getvischlle_(int* ix, int* iy, int* iz, double *pi, double *Pi) ;

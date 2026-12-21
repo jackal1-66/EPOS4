@@ -13,6 +13,7 @@ class TransportCoeff ;
 
 class Hydro
 {
+ friend struct GpuHydro ;  // optional GPU backend (gpuhydro.cpp)
 private :
 	Fluid *f ;
 	EoS *eos ;
