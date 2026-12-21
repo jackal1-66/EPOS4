@@ -406,6 +406,21 @@ if (EPOS_ENABLE_TESTING)
   set_tests_properties(proton_proton_scattering_with_hydro PROPERTIES ENVIRONMENT 
     "EPO=${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/;OPT=${CMAKE_BINARY_DIR}/${test_name}/examples/;HTO=${CMAKE_BINARY_DIR}/${test_name}/histo/;CHK=${CMAKE_BINARY_DIR}/${test_name}/check/")
 
+  # the same, with the hydro step on the GPU (built with -DEPOS4_GPU)
+  if(NOT EPOS4_GPU STREQUAL "OFF")
+    set(test_name test2gpu CACHE STRING "" FORCE)
+    foreach(d examples histo check)
+      file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/${test_name}/${d})
+    endforeach()
+    file(COPY examples/proton_proton_scattering_with_hydro.optns
+      DESTINATION  ${CMAKE_BINARY_DIR}/${test_name}/examples/)
+    add_test(NAME proton_proton_scattering_with_hydro_gpu
+      COMMAND ${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/epos proton_proton_scattering_with_hydro
+      WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/${test_name}/)
+    set_tests_properties(proton_proton_scattering_with_hydro_gpu PROPERTIES ENVIRONMENT
+      "EPO=${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/;OPT=${CMAKE_BINARY_DIR}/${test_name}/examples/;HTO=${CMAKE_BINARY_DIR}/${test_name}/histo/;CHK=${CMAKE_BINARY_DIR}/${test_name}/check/;EPOS4_HYDRO_BACKEND=gpu;EPOS4GPU_HYDRO_PLUGIN=${CMAKE_INSTALL_PREFIX}/lib/libepos4gpu_hydro.so")
+  endif()
+
 # define tests
   add_test(
     NAME Array_test
