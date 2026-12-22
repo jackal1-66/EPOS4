@@ -399,7 +399,7 @@ if(WITH_HYDRODYNAMIC)
     COMMENT "Converting eos4f table to binary format")
   add_custom_target(eos4fbinary ALL DEPENDS ${PROJECT_BINARY_DIR}/eos4f.eosb)
   install(FILES ${PROJECT_BINARY_DIR}/eos4f.eosb
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/src/KWt)
+    DESTINATION src/KWt)
 endif()
 
 # binary rj table sidecars: raw floats parsed from the ASCII tokens
@@ -413,7 +413,7 @@ add_custom_command(OUTPUT ${PROJECT_BINARY_DIR}/KWn-bin.stamp
   COMMENT "Converting rj tables to binary sidecars")
 add_custom_target(rjbinary ALL DEPENDS ${PROJECT_BINARY_DIR}/KWn-bin.stamp)
 install(DIRECTORY ${PROJECT_BINARY_DIR}/KWn-bin/
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/src/KWn FILES_MATCHING PATTERN "*.ib")
+  DESTINATION src/KWn FILES_MATCHING PATTERN "*.ib")
 
 ####################################################################################
 ####################################################################################
